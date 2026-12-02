@@ -20,7 +20,9 @@
             'replace-list-with-new-ids',
             'hide-and-show-list',
             'other-bindings-on-the-list-element',
-            'radio-group-from-a-list-starts-checked'
+            'radio-group-from-a-list-starts-checked',
+            'radio-group-in-a-shadow-root-keeps-the-click',
+            'row-template-in-a-shadow-root'
         ]);
 
         const tick = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -30,6 +32,12 @@
             host.innerHTML = html;
             document.getElementById('stage').appendChild(host);
             return host;
+        }
+        // A <div> inside an open shadow root of a fresh stage; markup set through innerHTML.
+        function mountShadow(html) {
+            const shadow = mount('').attachShadow({ mode: 'open' });
+            shadow.innerHTML = '<div>' + html + '</div>';
+            return shadow.firstChild;
         }
         const texts = (host, selector) => Array.from(host.querySelectorAll(selector)).map(el => el.textContent);
 
@@ -171,6 +179,62 @@
                 t.deepEqual(Array.from(bound.querySelectorAll('input')).map(input => input.checked), [true, false], 'rows present at bind(): the choice is checked');
                 bound.querySelectorAll('input')[1].click();
                 t.equal(atBind.report, 2, 'clicking a radio writes its value as a number');
+            });
+
+            await StitchTest.test('radio-group-in-a-shadow-root-keeps-the-click', async (t) => {
+                // The group is looked up in the radio's own tree. Before the fix it was looked up in the
+                // document, which cannot see into a shadow root: a click found no radio with its value,
+                // so the radio was unchecked and the model got "". (Group names are unique to this test.)
+                const list = mountShadow(
+                    '<div data-foreach="reports"><label><input type="radio" name="shadow-report" data-attr="radioAttrs" ' +
+                    'data-value="$root.report" data-type="int"></label></div>');
+                const model = Stitch.Observable.create({
+                    report: 1,
+                    reports: [{ id: 1, radioAttrs: { value: '1' } }, { id: 2, radioAttrs: { value: '2' } }]
+                });
+                new Stitch.DataBinder().bind(list, model);
+                const radios = list.querySelectorAll('input');
+                const checked = inputs => Array.from(inputs, input => input.checked);
+                t.deepEqual(checked(radios), [true, false], 'a list in a shadow root: the model choice starts checked');
+                radios[1].click();
+                await tick();
+                t.equal(model.report, 2, 'clicking the second radio writes its value as a number');
+                t.deepEqual(checked(radios), [false, true], 'the clicked radio stays checked');
+
+                const group = mountShadow(
+                    '<input type="radio" name="shadow-size" value="s" data-value="size">' +
+                    '<input type="radio" name="shadow-size" value="m" data-value="size">');
+                const sizes = Stitch.Observable.create({ size: 's' });
+                new Stitch.DataBinder().bind(group, sizes);
+                const inputs = group.querySelectorAll('input');
+                t.deepEqual(checked(inputs), [true, false], 'a static group in a shadow root starts checked');
+                inputs[1].checked = true;
+                inputs[1].dispatchEvent(new Event('change', { bubbles: true }));
+                await tick();
+                t.equal(sizes.size, 'm', 'a change on the second radio writes its value');
+                t.deepEqual(checked(inputs), [false, true], 'and it stays checked');
+                sizes.size = 's';
+                await tick();
+                t.deepEqual(checked(inputs), [true, false], 'a model change checks the other radio');
+            });
+
+            await StitchTest.test('row-template-in-a-shadow-root', async (t) => {
+                // data-template is looked up in the list's own tree first (before the fix only the
+                // document was searched, so a <template> in a shadow root threw E514), then the document.
+                const own = mountShadow(
+                    '<template id="shadow-row"><li data-text="name"></li></template>' +
+                    '<ul data-foreach="rows" data-template="shadow-row"></ul>');
+                const model = Stitch.Observable.create({ rows: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }] });
+                new Stitch.DataBinder().bind(own.querySelector('ul'), model);
+                t.deepEqual(texts(own, 'li'), ['a', 'b'], 'a template in the same shadow root renders the rows');
+                model.rows.push({ id: 3, name: 'c' });
+                await tick();
+                t.deepEqual(texts(own, 'li'), ['a', 'b', 'c'], 'and later rows');
+
+                mount('<template id="page-row"><li data-text="name"></li></template>');
+                const fromPage = mountShadow('<ul data-foreach="rows" data-template="page-row"></ul>');
+                new Stitch.DataBinder().bind(fromPage.firstChild, Stitch.Observable.create({ rows: [{ id: 1, name: 'x' }] }));
+                t.deepEqual(texts(fromPage, 'li'), ['x'], 'a template in the document still serves a list in a shadow root');
             });
 
         })();

@@ -10,6 +10,19 @@ function cssEscape(value) {
 }
 
 /**
+ * Where a radio's group is looked up: the tree the radio is in (the document, or the shadow
+ * root it lives in), so a group inside a shadow root is found. A radio in neither (detached)
+ * falls back to doc.
+ */
+function radioGroupScope(element, doc) {
+    const root = typeof element.getRootNode === "function" ? element.getRootNode() : null;
+    if (root && (root.nodeType === 9 || root.nodeType === 11) && typeof root.querySelectorAll === "function") {
+        return root;
+    }
+    return doc;
+}
+
+/**
  * Builds value validators with injected runtime dependencies.
  *
  * @param {Object} deps
@@ -81,10 +94,11 @@ function createValueValidators(deps) {
             validate(element, value, viewModel = null, path = null, source = "render") {
                 const name = element.name;
                 if (!name) return value;
-                if (!doc) return value;
+                const scope = radioGroupScope(element, doc);
+                if (!scope) return value;
                 const converter = getTypeConverter(element, value);
                 // The name is escaped: a quote or bracket in it must not break the selector.
-                const radios = doc.querySelectorAll(`input[type="radio"][name="${cssEscape(name)}"]`);
+                const radios = scope.querySelectorAll(`input[type="radio"][name="${cssEscape(name)}"]`);
                 const valueExists = Array.from(radios).some(radio => converter.equals(radio.value, value));
                 if (!valueExists && value !== "") {
                     radios.forEach(radio => {

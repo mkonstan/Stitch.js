@@ -32,7 +32,8 @@
             'async-handler-rejection-goes-to-on-error',
             'async-handler-rejection-without-on-error-is-not-swallowed',
             'arrow-methods-are-refused-at-every-entry-point',
-            'focused-row-keeps-focus-when-rows-move'
+            'focused-row-keeps-focus-when-rows-move',
+            'focused-row-in-a-shadow-root-keeps-focus'
         ]);
 
         const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
@@ -367,6 +368,27 @@
             await tick();
             t.equal(Array.from(host.querySelectorAll('input'), i => i.value)[0], 'b', 'moved to the top');
             t.equal(document.activeElement, input, 'and still has the focus');
+            input.blur();
+        });
+
+        test('focused-row-in-a-shadow-root-keeps-focus', async (t) => {
+            // Inside a shadow root the document reports the host as active, so the list asks its own
+            // tree (before the fix it found no focused row, moved it, and the focus was lost).
+            const shadow = mount('').attachShadow({ mode: 'open' });
+            shadow.innerHTML = '<ul data-foreach="rows"><li><input data-value="name"></li></ul>';
+            const model = Stitch.Observable.create({ rows: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }, { id: 3, name: 'c' }] });
+            new Stitch.DataBinder().bind(shadow.firstChild, model);
+            const input = shadow.querySelectorAll('input')[1];
+            input.focus();
+            t.equal(shadow.activeElement, input, 'precondition: the second row has the focus');
+            model.rows.reverse();
+            await tick();
+            t.deepEqual(Array.from(shadow.querySelectorAll('input'), i => i.value), ['c', 'b', 'a'], 'the rows are reordered');
+            t.equal(shadow.activeElement, input, 'the focused row kept the focus');
+            model.rows.sort((x, y) => (x.name === 'b' ? -1 : y.name === 'b' ? 1 : 0));
+            await tick();
+            t.equal(Array.from(shadow.querySelectorAll('input'), i => i.value)[0], 'b', 'moved to the top');
+            t.equal(shadow.activeElement, input, 'and still has the focus');
             input.blur();
         });
 

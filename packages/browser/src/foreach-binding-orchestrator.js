@@ -46,6 +46,16 @@ function readKeyField(element, path, version) {
 }
 
 /**
+ * The document or shadow root the element is in, or null when it is in neither (a row
+ * being bound before it is inserted). A list inside a shadow root looks there first: the
+ * document cannot see into it.
+ */
+function treeRootOf(element) {
+    const root = typeof element.getRootNode === "function" ? element.getRootNode() : null;
+    return root && (root.nodeType === 9 || root.nodeType === 11) ? root : null;
+}
+
+/**
  * Reads the row template from the list element (inline) or from the <template> named
  * by data-template, enforcing the one-root rule. Returns a detached copy that is
  * cloned for every row; it is never bound itself. Changes nothing in the DOM.
@@ -56,7 +66,10 @@ function readRowTemplate(element, path, version, doc) {
     let nodes;
     let source;
     if (templateId) {
-        const templateElement = doc.getElementById(templateId);
+        // The list's own tree first (a shadow root holds its own templates), then the document.
+        const root = treeRootOf(element);
+        const templateElement = (root && root !== doc && typeof root.getElementById === "function" && root.getElementById(templateId)) ||
+            doc.getElementById(templateId);
         if (!templateElement) {
             throw new Error(`[Stitch E514] ${where}: data-template="${templateId}" names no element. Add <template id="${templateId}"> with one row element inside.`);
         }
@@ -326,7 +339,9 @@ function bindForeach(element, viewModel, path, context, deps) {
 
     /** The reused row that contains the focused element, if the focus is inside this list. */
     function focusedRow(ordered) {
-        const active = doc && doc.activeElement;
+        // Inside a shadow root the document reports the host as active: ask the list's own tree.
+        const root = treeRootOf(element);
+        const active = root && root.activeElement !== undefined ? root.activeElement : doc && doc.activeElement;
         if (!active || active === element || !element.contains(active)) {
             return null;
         }

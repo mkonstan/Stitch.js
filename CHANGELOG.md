@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.0.3 (unreleased)
+
+### Fixed
+
+- A radio group bound with `data-value` inside a shadow root now keeps the user's click. Before,
+  the group was looked up in the document, which cannot see into a shadow root, so a click found
+  no radio with its value: the radio was unchecked and the model got `""` (rendering from the
+  model worked). The group is now looked up in the radio's own tree (the document or its shadow
+  root). Test: `radio-group-in-a-shadow-root-keeps-the-click`.
+- A list inside a shadow root finds the `<template>` named by its `data-template` in the same
+  shadow root, then in the document. Before, only the document was searched and the list threw
+  E514. (A nested list's rows are bound before they are inserted, so its `data-template` is still
+  looked up in the document.) Test: `row-template-in-a-shadow-root`.
+- A list inside a shadow root keeps the focus in a row when its rows move, as it already did in the
+  document. Before, it asked the document for the focused element, which reports the shadow host,
+  so the focused row was moved and lost the focus. Test: `focused-row-in-a-shadow-root-keeps-focus`.
+
 ## 3.0.2 (2026-10-25)
 
 ### Fixed
