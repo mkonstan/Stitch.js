@@ -1,4 +1,4 @@
-/*! Stitch.js v3.0.2 | MIT License | https://github.com/mkonstan/Stitch.js */
+/*! Stitch.js v3.0.3 | MIT License | https://github.com/mkonstan/Stitch.js */
 
 /*! STITCH_ASSEMBLY_METADATA {"source":"stitch.entry.js","mode":"reachable","availableModuleCount":26,"moduleCount":26,"modules":["packages/api/index.js","packages/api/src/observable.js","packages/api/src/reactive-factory.js","packages/browser/index.js","packages/browser/src/binding-paths.js","packages/browser/src/binding-runtime.js","packages/browser/src/binding-scan-helpers.js","packages/browser/src/data-binder.js","packages/browser/src/foreach-binding-orchestrator.js","packages/core/index.js","packages/core/src/batch-scheduler.js","packages/core/src/computed-ref.js","packages/core/src/message-bus.js","packages/core/src/reactive-system.js","packages/utils/index.js","packages/utils/src/attr-value-handlers.js","packages/utils/src/error-hook.js","packages/utils/src/foreach-keys.js","packages/utils/src/foreach-row-context.js","packages/utils/src/hook-slot.js","packages/utils/src/reactive-object-helpers.js","packages/utils/src/reactive-stats.js","packages/utils/src/runtime-helpers.js","packages/utils/src/type-converters.js","packages/utils/src/value-binding-helpers.js","packages/utils/src/version.js"],"moduleMap":{"0":"packages/api/index.js","1":"packages/api/src/observable.js","2":"packages/api/src/reactive-factory.js","3":"packages/browser/index.js","4":"packages/browser/src/binding-paths.js","5":"packages/browser/src/binding-runtime.js","6":"packages/browser/src/binding-scan-helpers.js","7":"packages/browser/src/data-binder.js","8":"packages/browser/src/foreach-binding-orchestrator.js","9":"packages/core/index.js","10":"packages/core/src/batch-scheduler.js","11":"packages/core/src/computed-ref.js","12":"packages/core/src/message-bus.js","13":"packages/core/src/reactive-system.js","14":"packages/utils/index.js","15":"packages/utils/src/attr-value-handlers.js","16":"packages/utils/src/error-hook.js","17":"packages/utils/src/foreach-keys.js","18":"packages/utils/src/foreach-row-context.js","19":"packages/utils/src/hook-slot.js","20":"packages/utils/src/reactive-object-helpers.js","21":"packages/utils/src/reactive-stats.js","22":"packages/utils/src/runtime-helpers.js","23":"packages/utils/src/type-converters.js","24":"packages/utils/src/value-binding-helpers.js","25":"packages/utils/src/version.js"}} */
 
@@ -3714,6 +3714,16 @@ function readKeyField(element, path, version) {
 }
 
 /**
+ * The document or shadow root the element is in, or null when it is in neither (a row
+ * being bound before it is inserted). A list inside a shadow root looks there first: the
+ * document cannot see into it.
+ */
+function treeRootOf(element) {
+    const root = typeof element.getRootNode === "function" ? element.getRootNode() : null;
+    return root && (root.nodeType === 9 || root.nodeType === 11) ? root : null;
+}
+
+/**
  * Reads the row template from the list element (inline) or from the <template> named
  * by data-template, enforcing the one-root rule. Returns a detached copy that is
  * cloned for every row; it is never bound itself. Changes nothing in the DOM.
@@ -3724,7 +3734,10 @@ function readRowTemplate(element, path, version, doc) {
     let nodes;
     let source;
     if (templateId) {
-        const templateElement = doc.getElementById(templateId);
+        // The list's own tree first (a shadow root holds its own templates), then the document.
+        const root = treeRootOf(element);
+        const templateElement = (root && root !== doc && typeof root.getElementById === "function" && root.getElementById(templateId)) ||
+            doc.getElementById(templateId);
         if (!templateElement) {
             throw new Error(`[Stitch E514] ${where}: data-template="${templateId}" names no element. Add <template id="${templateId}"> with one row element inside.`);
         }
@@ -3994,7 +4007,9 @@ function bindForeach(element, viewModel, path, context, deps) {
 
     /** The reused row that contains the focused element, if the focus is inside this list. */
     function focusedRow(ordered) {
-        const active = doc && doc.activeElement;
+        // Inside a shadow root the document reports the host as active: ask the list's own tree.
+        const root = treeRootOf(element);
+        const active = root && root.activeElement !== undefined ? root.activeElement : doc && doc.activeElement;
         if (!active || active === element || !element.contains(active)) {
             return null;
         }
@@ -6016,6 +6031,19 @@ function cssEscape(value) {
 }
 
 /**
+ * Where a radio's group is looked up: the tree the radio is in (the document, or the shadow
+ * root it lives in), so a group inside a shadow root is found. A radio in neither (detached)
+ * falls back to doc.
+ */
+function radioGroupScope(element, doc) {
+    const root = typeof element.getRootNode === "function" ? element.getRootNode() : null;
+    if (root && (root.nodeType === 9 || root.nodeType === 11) && typeof root.querySelectorAll === "function") {
+        return root;
+    }
+    return doc;
+}
+
+/**
  * Builds value validators with injected runtime dependencies.
  *
  * @param {Object} deps
@@ -6087,10 +6115,11 @@ function createValueValidators(deps) {
             validate(element, value, viewModel = null, path = null, source = "render") {
                 const name = element.name;
                 if (!name) return value;
-                if (!doc) return value;
+                const scope = radioGroupScope(element, doc);
+                if (!scope) return value;
                 const converter = getTypeConverter(element, value);
                 // The name is escaped: a quote or bracket in it must not break the selector.
-                const radios = doc.querySelectorAll(`input[type="radio"][name="${cssEscape(name)}"]`);
+                const radios = scope.querySelectorAll(`input[type="radio"][name="${cssEscape(name)}"]`);
                 const valueExists = Array.from(radios).some(radio => converter.equals(radio.value, value));
                 if (!valueExists && value !== "") {
                     radios.forEach(radio => {
@@ -6251,7 +6280,7 @@ module.exports = {
   __stitchModuleFactories[25] = function(module, exports, __stitchRequire){
 "use strict";
 // Stamped by the build from package.json.
-module.exports = { VERSION: "3.0.2" };
+module.exports = { VERSION: "3.0.3" };
 
   };
   var __stitchModuleCache = Object.create(null);
